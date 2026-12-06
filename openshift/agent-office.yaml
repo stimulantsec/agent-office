@@ -1,39 +1,5 @@
 # Agent Office on OKD. Apply with:  oc apply -n agent-office -f openshift/agent-office.yaml
 # Requires a Secret named "agent-office" with key "token" (see README).
-apiVersion: image.openshift.io/v1
-kind: ImageStream
-metadata:
-  name: agent-office
-  labels: {app: agent-office}
-spec:
-  lookupPolicy:
-    local: true          # lets the Deployment refer to "agent-office:latest"
----
-# Builds the image in-cluster from the GitHub repository. Creating this object
-# starts the first build; for later versions press "Start build" in the console
-# or run:  oc start-build agent-office --follow
-# (To build uncommitted local files instead:  oc start-build agent-office --from-dir=. --follow)
-apiVersion: build.openshift.io/v1
-kind: BuildConfig
-metadata:
-  name: agent-office
-  labels: {app: agent-office}
-spec:
-  source:
-    type: Git
-    git:
-      uri: https://github.com/stimulantsec/agent-office.git
-      ref: main
-  strategy:
-    type: Docker
-    dockerStrategy: {}
-  output:
-    to:
-      kind: ImageStreamTag
-      name: agent-office:latest
-  triggers:
-    - type: ConfigChange
----
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -50,11 +16,6 @@ kind: Deployment
 metadata:
   name: agent-office
   labels: {app: agent-office}
-  annotations:
-    # Roll out automatically whenever a new image is built.
-    image.openshift.io/triggers: >-
-      [{"from":{"kind":"ImageStreamTag","name":"agent-office:latest"},
-        "fieldPath":"spec.template.spec.containers[?(@.name==\"agent-office\")].image"}]
 spec:
   # Exactly one replica: the SQLite file and the inbox wake-ups live in one process.
   replicas: 1
@@ -68,7 +29,9 @@ spec:
     spec:
       containers:
         - name: agent-office
-          image: agent-office:latest
+          # Built by GitHub Actions on every push to main (.github/workflows/image.yml).
+          image: ghcr.io/stimulantsec/agent-office:latest
+          imagePullPolicy: Always
           ports:
             - {name: http, containerPort: 8765}
           env:

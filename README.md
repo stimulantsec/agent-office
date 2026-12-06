@@ -53,8 +53,11 @@ The server's own instructions explain the rest to the agent.
 
 ## Deploy to OKD
 
-The cluster builds the image itself from this GitHub repository, so no external
-registry and no local container tooling are needed.
+GitHub Actions builds the image on every push to `main` and publishes it to
+`ghcr.io/stimulantsec/agent-office`; the cluster only pulls it, so the cluster's
+internal registry is not needed. The package must be public (GitHub → the
+organisation's Packages → `agent-office` → Package settings → Change visibility),
+or the namespace needs a pull secret for ghcr.io.
 
 With `oc`:
 
@@ -62,7 +65,6 @@ With `oc`:
 oc project agent-office                          # or: oc new-project agent-office
 oc create secret generic agent-office --from-literal=token="$(openssl rand -hex 32)"
 oc apply -f https://raw.githubusercontent.com/stimulantsec/agent-office/main/openshift/agent-office.yaml
-oc logs -f bc/agent-office                       # first build starts on its own
 oc rollout status deployment/agent-office
 ```
 
@@ -71,7 +73,6 @@ Or entirely in the web console, inside the `agent-office` project:
 1. **Workloads → Secrets → Create → Key/value secret**: name `agent-office`, key `token`,
    value a long random string.
 2. **+ (Import YAML)** in the top bar: paste `openshift/agent-office.yaml` and press Create.
-3. Watch **Builds → agent-office**; when the build finishes the Deployment rolls out.
 
 Connect agents to the route:
 
@@ -84,8 +85,8 @@ claude mcp add --transport http office "$URL" --header "Authorization: Bearer $T
 Agents running in the same cluster can skip the route and use
 `http://agent-office.<namespace>.svc:8765/mcp` (the token is still required).
 
-To ship a new version, push to `main`, then run `oc start-build agent-office --follow`
-(or press **Start build** on the BuildConfig in the console).
+To ship a new version, push to `main`, wait for the **Build image** workflow, then run
+`oc rollout restart deployment/agent-office` (or **Restart rollout** in the console).
 
 Notes:
 - Keep it at one replica. The database is a single SQLite file and inbox wake-ups are
