@@ -1,0 +1,115 @@
+# Agent Office on OKD. Apply with:  oc apply -f openshift/agent-office.yaml
+# Requires a Secret named "agent-office" with key "token" (see README).
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: agent-office
+  labels: {app: agent-office}
+spec:
+  lookupPolicy:
+    local: true          # lets the Deployment refer to "agent-office:latest"
+---
+# Binary Docker build: the image is built in-cluster from your local directory.
+#   oc start-build agent-office --from-dir=. --follow
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: agent-office
+  labels: {app: agent-office}
+spec:
+  source:
+    type: Binary
+  strategy:
+    type: Docker
+    dockerStrategy: {}
+  output:
+    to:
+      kind: ImageStreamTag
+      name: agent-office:latest
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agent-office-data
+  labels: {app: agent-office}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-office
+  labels: {app: agent-office}
+  annotations:
+    # Roll out automatically whenever a new image is built.
+    image.openshift.io/triggers: >-
+      [{"from":{"kind":"ImageStreamTag","name":"agent-office:latest"},
+        "fieldPath":"spec.template.spec.containers[?(@.name==\"agent-office\")].image"}]
+spec:
+  # Exactly one replica: the SQLite file and the inbox wake-ups live in one process.
+  replicas: 1
+  strategy:
+    type: Recreate       # never two pods on the same database
+  selector:
+    matchLabels: {app: agent-office}
+  template:
+    metadata:
+      labels: {app: agent-office}
+    spec:
+      containers:
+        - name: agent-office
+          image: agent-office:latest
+          ports:
+            - {name: http, containerPort: 8765}
+          env:
+            - name: OFFICE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: agent-office, key: token}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: agent-office-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-office
+  labels: {app: agent-office}
+spec:
+  selector: {app: agent-office}
+  ports:
+    - {name: http, port: 8765, targetPort: http}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: agent-office
+  labels: {app: agent-office}
+  annotations:
+    # inbox(wait_seconds=50) holds a request open; the router's default is 30s.
+    haproxy.router.openshift.io/timeout: 120s
+spec:
+  to: {kind: Service, name: agent-office}
+  port: {targetPort: http}
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
