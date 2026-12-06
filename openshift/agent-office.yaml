@@ -1,4 +1,4 @@
-# Agent Office on OKD. Apply with:  oc apply -f openshift/agent-office.yaml
+# Agent Office on OKD. Apply with:  oc apply -n agent-office -f openshift/agent-office.yaml
 # Requires a Secret named "agent-office" with key "token" (see README).
 apiVersion: image.openshift.io/v1
 kind: ImageStream
@@ -9,8 +9,10 @@ spec:
   lookupPolicy:
     local: true          # lets the Deployment refer to "agent-office:latest"
 ---
-# Binary Docker build: the image is built in-cluster from your local directory.
-#   oc start-build agent-office --from-dir=. --follow
+# Builds the image in-cluster from the GitHub repository. Creating this object
+# starts the first build; for later versions press "Start build" in the console
+# or run:  oc start-build agent-office --follow
+# (To build uncommitted local files instead:  oc start-build agent-office --from-dir=. --follow)
 apiVersion: build.openshift.io/v1
 kind: BuildConfig
 metadata:
@@ -18,7 +20,10 @@ metadata:
   labels: {app: agent-office}
 spec:
   source:
-    type: Binary
+    type: Git
+    git:
+      uri: https://github.com/stimulantsec/agent-office.git
+      ref: main
   strategy:
     type: Docker
     dockerStrategy: {}
@@ -26,6 +31,8 @@ spec:
     to:
       kind: ImageStreamTag
       name: agent-office:latest
+  triggers:
+    - type: ConfigChange
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

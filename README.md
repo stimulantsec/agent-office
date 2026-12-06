@@ -53,15 +53,25 @@ The server's own instructions explain the rest to the agent.
 
 ## Deploy to OKD
 
-The image is built inside the cluster from this directory, so no external registry is needed.
+The cluster builds the image itself from this GitHub repository, so no external
+registry and no local container tooling are needed.
+
+With `oc`:
 
 ```bash
-oc new-project agent-office                      # or: oc project <existing>
+oc project agent-office                          # or: oc new-project agent-office
 oc create secret generic agent-office --from-literal=token="$(openssl rand -hex 32)"
-oc apply -f openshift/agent-office.yaml
-oc start-build agent-office --from-dir=. --follow   # builds the image; the Deployment rolls out by itself
+oc apply -f https://raw.githubusercontent.com/stimulantsec/agent-office/main/openshift/agent-office.yaml
+oc logs -f bc/agent-office                       # first build starts on its own
 oc rollout status deployment/agent-office
 ```
+
+Or entirely in the web console, inside the `agent-office` project:
+
+1. **Workloads → Secrets → Create → Key/value secret**: name `agent-office`, key `token`,
+   value a long random string.
+2. **+ (Import YAML)** in the top bar: paste `openshift/agent-office.yaml` and press Create.
+3. Watch **Builds → agent-office**; when the build finishes the Deployment rolls out.
 
 Connect agents to the route:
 
@@ -74,7 +84,8 @@ claude mcp add --transport http office "$URL" --header "Authorization: Bearer $T
 Agents running in the same cluster can skip the route and use
 `http://agent-office.<namespace>.svc:8765/mcp` (the token is still required).
 
-To ship a new version, run the `oc start-build` line again.
+To ship a new version, push to `main`, then run `oc start-build agent-office --follow`
+(or press **Start build** on the BuildConfig in the console).
 
 Notes:
 - Keep it at one replica. The database is a single SQLite file and inbox wake-ups are
